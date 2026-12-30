@@ -1,0 +1,49 @@
+# Alex's Intel Mac build of the official DegenView release. No secrets, read only.
+name: Intel Mac build
+on:
+  push:
+    branches: [intel-mac]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    steps:
+      # Official v0.6.0-rc.62, pinned to its exact commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: c9cbda9bb6a785588e36c5b587ef823d5d6d039a
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: "1.100.0"
+          targets: x86_64-apple-darwin
+      - name: Build the app
+        run: ./tools/bundle.sh
+      - name: Check the app
+        run: |
+          app=target/DegenView.app
+          codesign --force --sign - "$app/Contents/Library/LoginItems/DegenViewAlertAgent.app"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          lipo -archs "$app/Contents/MacOS/DegenView" | grep -x x86_64
+          otool -L "$app/Contents/MacOS/DegenView"
+          du -sh "$app"
+          mkdir -p out
+          ditto -c -k --keepParent "$app" out/DegenView-v0.6.0-rc.62-intel.zip
+          shasum -a 256 out/*.zip | tee out/SHA256.txt
+      - name: Open it once
+        run: |
+          target/DegenView.app/Contents/MacOS/DegenView > out/launch.log 2>&1 &
+          pid=$!
+          sleep 30
+          screencapture -x out/launch.png || true
+          if kill -0 $pid; then echo "still running after 30s"; kill $pid; else echo "closed early"; fi
+          tail -40 out/launch.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: degenview-intel
+          path: out/
+          retention-days: 14
